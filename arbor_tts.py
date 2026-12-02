@@ -25,22 +25,60 @@ FORMATS = {"mp3", "aac", "opus"}
 CHUNK = 1200
 PROMPT = ("Повтори дословно, без изменений и без комментариев, текст между тегами. "
           "Выведи только сам текст.\n<text>\n{}\n</text>")
-# Read Aloud stumbles over digits ("0.1.2", "24.10", "№ 482", "1."), so with spell_numbers the chat
-# rewrites them as words first; the rest of the text stays as it is.
-SPELL_PROMPT = ("Repeat the text between the tags verbatim, without changes or comments. Do not rephrase, skip "
-                "sentences, add anything or translate. The only exception: write out as words every number and "
-                "every currency or unit sign, even with no number next to it (₽, $, €, %, №, ~). Write them in "
-                "the language of the surrounding sentence: numbers in an English sentence become English words, "
-                "in a Russian one Russian words in the right gender and case. English examples: \"15 min\" — "
-                "\"fifteen minutes\"; \"at 14:30\" — \"at two thirty pm\"; \"$5\" — \"five dollars\"; "
-                "\"PR #440\" — \"PR four hundred forty\"; version \"0.1.2\" — \"zero one two\". Russian examples: "
-                "«1. Названия» — «Первое. Названия»; «22.10» — «двадцать второе октября»; «в 21:00» — «в девять "
-                "вечера»; «2,5–3 кВт» — «два с половиной — три киловатта»; «7500 ₽» — «семь с половиной тысяч "
-                "рублей»; «знак ₽» — «знак рубля»; «Opus 5.5» — «Opus пять и пять»; видеокарта «3070» — "
-                "«тридцать семьдесят»; «~1800px» — «около тысячи восьмисот пикселей»; длинный код «912300121» — "
-                "«девять один два, триста, сто двадцать один». No numbers in digits may remain, only digits "
-                "inside names like t3-voice or Qwen3. Output only the text itself."
-                "\n<text>\n{}\n</text>")
+# Read Aloud stumbles over digits ("0.1.2", "24.10", "№ 482", "1.") and drones through long IDs
+# (UUIDs, commit hashes, 19-digit order numbers), so with spell_numbers we shorten IDs first and
+# let the chat rewrite numbers and placeholders into natural speech.
+SPELL_PROMPT = (
+    "Repeat the text between the tags verbatim, without comments. Do not skip sentences, summarize, "
+    "add anything, or translate. Keep acronyms like API, PR, USDT, TRC as written (do not spell out "
+    "their letters phonetically). Apply only these speech adaptations in the language of the "
+    "surrounding sentence (English words in an English sentence, Russian words in the right gender "
+    "and case in a Russian sentence):\n"
+    "1. Numbers and symbols: write out as words every number and every currency or unit sign, even "
+    "with no number next to it (₽, $, €, %, №, ~). English examples: \"15 min\" — \"fifteen minutes\"; "
+    "\"at 14:30\" — \"at two thirty pm\"; \"$5\" — \"five dollars\"; \"PR #440\" — \"PR four hundred "
+    "forty\"; version \"0.1.2\" — \"zero one two\". Russian examples: «1. Названия» — «Первое. "
+    "Названия»; «22.10» — «двадцать второе октября»; «в 21:00» — «в девять вечера»; «2,5–3 кВт» — "
+    "«два с половиной — три киловатта»; «7500 ₽» — «семь с половиной тысяч рублей»; «знак ₽» — "
+    "«знак рубля»; «Opus 5.5» — «Opus пять и пять»; видеокарта «3070» — «тридцать семьдесят»; "
+    "«~1800px» — «около тысячи восьмисот пикселей».\n"
+    "2. Shortened numeric tails marked with «…» (like «…48 12», «…00 17», «…893»): read the exact "
+    "digits after «…» as short digit pairs prefixed with «на» (do not repeat «на» if «на» is already "
+    "right before it), or in English «ending in». Examples: «ордер …48 12» — «ордер на сорок восемь "
+    "двенадцать»; «счёт …03 37» — «счёт на ноль три тридцать семь»; «сделка …00 17» — «сделка на "
+    "ноль ноль семнадцать»; «на …68 00 и …50 40» — «на шестьдесят восемь ноль ноль и пятьдесят сорок»; "
+    "«квитанция …893» — «квитанция на восемьсот девяносто три»; \"deal …99 56\" — \"deal ending in "
+    "ninety-nine fifty-six\".\n"
+    "3. Placeholders marked «<ID>» (an omitted UUID, commit hash, wallet address, or random token): "
+    "never read «<ID>» aloud. Omit it cleanly — together with any dangling preposition right before it "
+    "(like «at <ID>») — when the surrounding phrase already makes sense («по заявке <ID> на 10 000 ₽» — "
+    "«по заявке на десять тысяч рублей»; «возвраты <ID> (5 000 → 0 ₽)» — «возвраты на пять тысяч в "
+    "ноль рублей»; \"Reviewed PR #440 at <ID>.\" — \"Reviewed PR four hundred forty.\"). When omitting "
+    "it leaves a hole, say «из текста» / «в тексте» (English: \"in the text\" / \"from the text\"), or "
+    "«Первая … Вторая …» (\"The first … The second …\") when several «<ID>» start sentences («на адрес "
+    "<ID>» — «на адрес из текста»; «итоговый коммит <ID>» — «итоговый коммит в тексте»; «<ID> на "
+    "5 000 ₽. <ID> на 3 000 ₽.» — «Первая на пять тысяч рублей. Вторая на три тысячи рублей.»).\n"
+    "No bare numbers in digits, «<ID>», or «…» before numbers may remain; only digits inside short "
+    "names like t3-voice or Qwen3 may stay. Output only the text itself."
+    "\n<text>\n{}\n</text>"
+)
+HEX = r"(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]"
+UUID_RE = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+HEX_HASH = rf"{HEX}{{7,40}}(?:\.\.{HEX}{{7,40}})?"
+ALNUM_ID = r"(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{16,}"
+PAREN_ONLY_ID = re.compile(rf"\s*\(\s*(?:{UUID_RE}|{HEX_HASH})\s*\)", re.I)
+PAREN_TRAIL_ID = re.compile(rf",\s*(?:{UUID_RE}|{HEX_HASH})(?=\s*\))", re.I)
+PAREN_LEAD_ID = re.compile(rf"(?<=\()\s*(?:{UUID_RE}|{HEX_HASH})\s*,\s*", re.I)
+HEX_PREFIX = re.compile(rf"\b{HEX}{{8,}}_(?=[a-z])", re.I)
+BOT_DIGITS = re.compile(r"@([A-Za-z][A-Za-z0-9-]*)_\d{6,}_bot\b")
+OPAQUE_ID = re.compile(rf"\b(?:{UUID_RE}|{ALNUM_ID}|{HEX_HASH})\b", re.I)
+PHONE_RE = re.compile(r"(?<!\w)(?<!\d\.)(?:\+\d[\d\s()-]{8,16}\d|\b8[\s-]\(?\d{3}\)?[\s-]\d{3}[\s-]?\d{2}[\s-]?\d{2})(?!\w)(?!\.\d)")
+RECEIPT_RE = re.compile(r"\b\d+(?:-\d+){3,}\b")
+LONG_NUM = re.compile(r"(?<![A-Za-zА-Яа-яёЁ0-9])(?<!\d[.,])[-#№]?\d{6,}(?![A-Za-zА-Яа-яёЁ0-9])(?![.,]\d)")
+UNIT_AFTER = re.compile(
+    r"^\s*(?:[₽$€£¥%]|(?:руб|коп|тыс|млн|млрд|usdt|usd|eur|btc|eth|trx|ton|мс|ms|сек|мин|час|px|кб|мб|гб|kb|mb|gb|байт|bytes|строк|файлов|чеков|заявок|записей|тестов|tests|rows|items|chars|symbols)\b)",
+    re.I,
+)
 CHAT_LOG = os.path.expanduser("~/.local/share/arbor-tts/chats.jsonl")
 log = logging.getLogger("arbor")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -145,17 +183,18 @@ class ChatGPT:
 
     async def prepare(self, text, spell_numbers=False):
         """Create an assistant message that says `text`; returns (conversation_id, message_id).
-        With spell_numbers the message is `text` with its numbers written as words."""
+        With spell_numbers long IDs are shortened and numbers are written as words."""
+        prepared = shorten_ids(text) if spell_numbers else text
         async with self.sem:
             for attempt in range(2):
-                cid, mid, said = await self._ask(text, SPELL_PROMPT if spell_numbers else PROMPT)
-                ok = spelled(said, text) if spell_numbers else norm(said) == norm(text)
+                cid, mid, said = await self._ask(prepared, SPELL_PROMPT if spell_numbers else PROMPT)
+                ok = spelled(said, prepared) if spell_numbers else norm(said) == norm(text)
                 log_chat(text, said, ok, spell_numbers, attempt)
                 if ok or attempt:
                     if not ok:
                         log.warning("not %s: %r -> %r", "spelled" if spell_numbers else "verbatim",
                                     text[:80], said[:80])
-                    if not (spell_numbers and russified(said, text)):
+                    if not (spell_numbers and russified(said, prepared)):
                         return cid, mid
                 await self.delete(cid)
             # English text came back with Russian in it twice: read it as written instead
@@ -195,12 +234,49 @@ def letters(t):
     return re.sub(r"[^a-zа-яё]", "", t.lower())
 
 
+def tail4(digits):
+    return f"…{digits[-4:-2]} {digits[-2:]}"
+
+
+def shorten_ids(text):
+    """Shorten long numeric IDs to their exact last 4 digits and mark opaque IDs (UUIDs, hashes,
+    random tokens) for ChatGPT to omit or smooth into speech, without touching quantities."""
+    text = PAREN_ONLY_ID.sub("", text)
+    text = PAREN_TRAIL_ID.sub("", text)
+    text = PAREN_LEAD_ID.sub("", text)
+    text = HEX_PREFIX.sub("", text)
+    text = BOT_DIGITS.sub(r"@\1_bot", text)
+    text = OPAQUE_ID.sub("<ID>", text)
+
+    def repl_phone(m):
+        d = re.sub(r"\D", "", m.group(0))
+        return tail4(d) if len(d) >= 10 else m.group(0)
+
+    def repl_receipt(m):
+        parts = m.group(0).split("-")
+        last = parts[-1]
+        return f"…{last}" if 3 <= len(last) <= 4 else tail4("".join(parts))
+
+    def repl_num(m):
+        if UNIT_AFTER.match(text[m.end():]):
+            return m.group(0)
+        return tail4(re.sub(r"\D", "", m.group(0)))
+
+    text = PHONE_RE.sub(repl_phone, text)
+    text = RECEIPT_RE.sub(repl_receipt, text)
+    text = LONG_NUM.sub(repl_num, text)
+    return text
+
+
 def spelled(said, text):
-    """A rewrite keeps every word of `text`, only grows where numbers became words, has no bare
-    numbers left (digits inside names like t3-voice or Qwen3 may stay) and adds no Russian to English."""
-    words = letters(re.sub(r"\S*\d\S*", " ", text))
-    bare = re.search(r"(?<![a-zа-яё])\d+(?![a-zа-яё\d])", said, re.I)
-    return not bare and not russified(said, text) and len(words) * 0.9 <= len(letters(said)) <= len(letters(text)) + 40 * len(re.findall(r"\d+", text)) + 20
+    """A rewrite keeps every word of `text`, only grows where numbers became words, leaves no bare
+    numbers or placeholders (digits inside names like t3-voice or Qwen3 may stay), and adds no
+    Russian to English."""
+    words = letters(re.sub(r"\S*\d\S*|<ID>", " ", text))
+    bare = re.search(r"(?<![a-zа-яё\d])\d+(?![a-zа-яё\d])", said, re.I)
+    leftover = re.search(r"<ID>|…\s*\d", said)
+    return (not bare and not leftover and not russified(said, text)
+            and len(words) * 0.8 <= len(letters(said)) <= len(letters(text)) + 40 * len(re.findall(r"\d+", text)) + 40)
 
 
 def russified(said, text):
