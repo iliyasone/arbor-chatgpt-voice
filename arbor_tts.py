@@ -148,8 +148,8 @@ class ChatGPT:
 
     async def _requirements(self):
         p = "gAAAAAC" + await asyncio.to_thread(self._solve, str(random.random()), "0fffff")
-        r = await self.s.post(B + "/backend-api/sentinel/chat-requirements",
-                              headers=self.h(**{"Content-Type": "application/json"}), json={"p": p})
+        r = await self._json("POST", B + "/backend-api/sentinel/chat-requirements",
+                             headers={"Content-Type": "application/json"}, json={"p": p})
         j = r.json()
         if "token" not in j:
             raise RuntimeError(f"chat-requirements {r.status_code}: {r.text[:300]}")
@@ -173,13 +173,24 @@ class ChatGPT:
         for line in r.text.splitlines():
             if line.startswith("data: {"):
                 cid = json.loads(line[6:]).get("conversation_id", cid)
-        c = (await self.s.get(f"{B}/backend-api/conversation/{cid}", headers=self.h())).json()
+        c = (await self._json("GET", f"{B}/backend-api/conversation/{cid}")).json()
         replies = [(k, n["message"]["content"]["parts"][0]) for k, n in c["mapping"].items()
                    if n.get("message") and n["message"]["author"]["role"] == "assistant"
                    and n["message"]["content"].get("content_type") == "text" and n["message"]["content"]["parts"][0]]
         if not replies:
             raise RuntimeError("no assistant reply")
         return cid, *replies[-1]
+
+    async def _json(self, method, url, **kw):
+        """Request a JSON resource; ChatGPT sometimes answers 503 "reached concurrency limit" in plain text."""
+        hd = self.h(**kw.pop("headers", {}))
+        for attempt in range(6):
+            r = await self.s.request(method, url, headers=hd, **kw)
+            if r.status_code < 500 and "json" in r.headers.get("content-type", ""):
+                return r
+            log.warning("%s %s: %s %r, retrying", method, url.split("/backend-api/")[-1], r.status_code, r.text[:100])
+            await asyncio.sleep(1 + attempt)
+        raise RuntimeError(f"{method} {url}: {r.status_code}: {r.text[:200]}")
 
     async def prepare(self, text, spell_numbers=False):
         """Create an assistant message that says `text`; returns (conversation_id, message_id).
