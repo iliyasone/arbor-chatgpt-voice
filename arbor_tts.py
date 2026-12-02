@@ -214,7 +214,12 @@ class ChatGPT:
 
     async def synth(self, cid, mid, voice, fmt):
         url = f"{B}/backend-api/synthesize?message_id={mid}&conversation_id={cid}&voice={voice}&format={fmt}"
-        r = await self.s.get(url, headers=self.h(), stream=True)
+        for attempt in range(6):
+            r = await self.s.get(url, headers=self.h(), stream=True)
+            if r.status_code < 500:
+                break
+            log.warning("synthesize: %s %r, retrying", r.status_code, (await r.acontent())[:100])
+            await asyncio.sleep(1 + attempt)
         if r.status_code != 200:
             raise RuntimeError(f"synthesize {r.status_code}: {(await r.acontent())[:200]}")
         async for ch in r.aiter_content():
