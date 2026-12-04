@@ -284,12 +284,17 @@ def shorten_ids(text):
     return text
 
 
+NAME_TOKEN = re.compile(r"[a-zа-яё0-9]+(?:[._+-][a-zа-яё0-9]+)*", re.I)
+
+
 def spelled(said, text):
     """A rewrite keeps every word of `text`, only grows where numbers became words, leaves no bare
-    numbers or placeholders (digits inside names like t3-voice or Qwen3 may stay), and adds no
-    Russian to English."""
+    numbers or placeholders (digits inside names like t3-voice, pixel-6, or qemu-x86_64 may stay),
+    and adds no Russian to English."""
     words = letters(re.sub(r"\S*\d\S*|<ID>", " ", text))
-    bare = re.search(r"(?<![a-zа-яё\d])\d+(?![a-zа-яё\d])", said, re.I)
+    # Ignore digits inside identifier/name tokens that contain letters (e.g. qemu-x86_64, gpt-6.2-sol, N+1).
+    without_names = NAME_TOKEN.sub(lambda m: " " if re.search(r"[a-zа-яё]", m.group(0), re.I) else m.group(0), said)
+    bare = re.search(r"(?<![a-zа-яё\d])\d+(?![a-zа-яё\d])", without_names, re.I)
     leftover = re.search(r"<ID>|…\s*\d", said)
     return (not bare and not leftover and not russified(said, text)
             and len(words) * 0.8 <= len(letters(said)) <= len(letters(text)) + 40 * len(re.findall(r"\d+", text)) + 40)
