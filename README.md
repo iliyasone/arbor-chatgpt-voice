@@ -56,7 +56,12 @@ total.
    uv run arbor_tts.py          # listens on 127.0.0.1:8811
    ```
 
-   or install `arbor-tts.service` as a systemd unit.
+   For the systemd unit (`arbor-tts.service`), create a dedicated `.venv` so cleaning uv's cache does
+   not disturb the running service:
+
+   ```sh
+   uv venv .venv && uv pip install --python .venv/bin/python "curl_cffi>=0.7" "starlette>=0.37" "uvicorn>=0.30"
+   ```
 
 The access token lives 10 days; the session lasts 90 days and slides forward on every refresh. The
 server refreshes the session every 12 hours and writes the rotated cookies back to the creds file,
